@@ -1,24 +1,7 @@
 import java.util.*;
 
-/**
- * Campus Course Dependency Audit (CO1 | Kosaraju SCC)
- *
- * Identifies circular prerequisite groups (Strongly Connected Components)
- * in a university course catalogue prior to publication, flags self-prerequisites,
- * builds the condensed prerequisite DAG, and produces a course-to-component
- * mapping alongside a detailed cycle audit report.
- *
- * Directed Edge Convention:
- *   Prerequisite -> Course  (i.e., "Prerequisite" must be completed before "Course")
- *
- * Time Complexity : O(V + E)
- * Space Complexity: O(V + E)
- */
 public class CampusCourseDependencyAudit {
 
-    /**
-     * Stores the complete audit result for a course catalogue.
-     */
     static class AuditResult {
         final List<String> courses;
         final int[] componentOf;
@@ -57,9 +40,6 @@ public class CampusCourseDependencyAudit {
         }
     }
 
-    /**
-     * Models the directed course prerequisite graph and executes Kosaraju's SCC algorithm.
-     */
     static class CourseAuditEngine {
         private final List<String> indexToCourse = new ArrayList<>();
         private final Map<String, Integer> courseToIndex = new LinkedHashMap<>();
@@ -67,9 +47,6 @@ public class CampusCourseDependencyAudit {
         private final List<List<Integer>> revAdj = new ArrayList<>();
         private final List<Boolean> selfLoop = new ArrayList<>();
 
-        /**
-         * Registers a course if not already present and returns its integer vertex ID.
-         */
         public int addCourse(String rawCode) {
             String code = rawCode.trim().toUpperCase(Locale.ROOT);
             if (code.isEmpty()) {
@@ -88,10 +65,6 @@ public class CampusCourseDependencyAudit {
             return id;
         }
 
-        /**
-         * Adds a directed prerequisite link: prereqCode -> courseCode.
-         * Duplicate edges are ignored to keep adjacency lists minimal.
-         */
         public void addPrerequisite(String prereqCode, String courseCode) {
             int u = addCourse(prereqCode);
             int v = addCourse(courseCode);
@@ -105,23 +78,17 @@ public class CampusCourseDependencyAudit {
             }
         }
 
-        /**
-         * Executes Kosaraju's two-pass SCC algorithm and constructs the condensed DAG.
-         */
         public AuditResult runAudit() {
             int n = indexToCourse.size();
             boolean[] visited = new boolean[n];
             Deque<Integer> finishStack = new ArrayDeque<>(n);
 
-            // Pass 1: Iterative DFS on original graph G to compute finish-time stack.
-            // Iterative traversal avoids StackOverflowError on deep prerequisite chains.
             for (int i = 0; i < n; i++) {
                 if (!visited[i]) {
                     dfsPass1Iterative(i, visited, finishStack);
                 }
             }
 
-            // Pass 2: DFS on transposed graph G^T in decreasing finish-time order.
             Arrays.fill(visited, false);
             int[] componentOf = new int[n];
             Arrays.fill(componentOf, -1);
@@ -137,7 +104,6 @@ public class CampusCourseDependencyAudit {
                 }
             }
 
-            // Build Condensed Prerequisite Graph (DAG of SCC nodes), deduplicating edges.
             int k = components.size();
             List<Set<Integer>> condensedGraph = new ArrayList<>(k);
             for (int i = 0; i < k; i++) {
@@ -162,7 +128,6 @@ public class CampusCourseDependencyAudit {
         }
 
         private void dfsPass1Iterative(int start, boolean[] visited, Deque<Integer> finishStack) {
-            // Stack holds [nodeId, nextNeighborIndex]
             Deque<int[]> stack = new ArrayDeque<>();
             visited[start] = true;
             stack.push(new int[]{start, 0});
@@ -207,9 +172,6 @@ public class CampusCourseDependencyAudit {
         }
     }
 
-    /**
-     * Prints the formatted Course-to-Component Mapping, Cycle Report, and Condensed DAG.
-     */
     static void printReport(String title, AuditResult result) {
         System.out.println("====================================================================");
         System.out.println("CAMPUS COURSE DEPENDENCY AUDIT REPORT: " + title);
@@ -225,7 +187,6 @@ public class CampusCourseDependencyAudit {
             return;
         }
 
-        // 1. Course-to-Component Mapping
         System.out.println("\n[1] COURSE-TO-COMPONENT MAPPING");
         System.out.println("--------------------------------------------------------------------");
         System.out.printf("%-12s | %-12s | %-10s | %-24s%n",
@@ -248,7 +209,6 @@ public class CampusCourseDependencyAudit {
                     course, cid + 1, size, status);
         }
 
-        // 2. Cycle Report
         System.out.println("\n[2] CYCLE & CIRCULAR DEPENDENCY REPORT");
         System.out.println("--------------------------------------------------------------------");
         if (!result.hasAnyCycle()) {
@@ -270,7 +230,6 @@ public class CampusCourseDependencyAudit {
             }
         }
 
-        // 3. Condensed Prerequisite Graph (DAG)
         System.out.println("\n[3] CONDENSED PREREQUISITE GRAPH (DAG in Topological Order)");
         System.out.println("--------------------------------------------------------------------");
         for (int cid = 0; cid < totalSCCs; cid++) {
@@ -299,7 +258,6 @@ public class CampusCourseDependencyAudit {
                     cid + 1, formatMemberNames(result, cid), tag, edges);
         }
 
-        // 4. Publication Verdict
         System.out.println("\n[4] CATALOGUE PUBLICATION VERDICT");
         System.out.println("--------------------------------------------------------------------");
         if (result.hasAnyCycle()) {
@@ -321,11 +279,7 @@ public class CampusCourseDependencyAudit {
         return names.toString();
     }
 
-    /**
-     * Built-in demonstration suite covering normal and boundary scenarios.
-     */
     private static void runBuiltInDemo() {
-        // Test Case 1: Normal Mixed Catalogue (Acyclic + Multi-course Cycle + Self-prerequisite)
         CourseAuditEngine tc1 = new CourseAuditEngine();
         for (String c : Arrays.asList("CS101", "CS201", "CS202", "CS203", "CS301", "CS401", "CS499")) {
             tc1.addCourse(c);
@@ -333,14 +287,13 @@ public class CampusCourseDependencyAudit {
         tc1.addPrerequisite("CS101", "CS201");
         tc1.addPrerequisite("CS201", "CS202");
         tc1.addPrerequisite("CS202", "CS203");
-        tc1.addPrerequisite("CS203", "CS201"); // 3-course cycle
+        tc1.addPrerequisite("CS203", "CS201");
         tc1.addPrerequisite("CS203", "CS401");
-        tc1.addPrerequisite("CS301", "CS301"); // self-prerequisite
+        tc1.addPrerequisite("CS301", "CS301");
         tc1.addPrerequisite("CS301", "CS401");
         tc1.addPrerequisite("CS401", "CS499");
         printReport("Test 1 - Mixed Catalogue (Multi-Course Cycle + Self-Loop)", tc1.runAudit());
 
-        // Test Case 2: Valid Acyclic Catalogue (Ready to Publish)
         CourseAuditEngine tc2 = new CourseAuditEngine();
         for (String c : Arrays.asList("MATH101", "CS101", "CS102", "CS201", "CS301")) {
             tc2.addCourse(c);
@@ -351,22 +304,16 @@ public class CampusCourseDependencyAudit {
         tc2.addPrerequisite("CS201", "CS301");
         printReport("Test 2 - Valid Acyclic Catalogue (DAG)", tc2.runAudit());
 
-        // Test Case 3: Boundary Case (Single Course Self-Loop + Isolated Courses)
         CourseAuditEngine tc3 = new CourseAuditEngine();
         tc3.addCourse("HONORS101");
         tc3.addCourse("ELECTIVE100");
         tc3.addPrerequisite("HONORS101", "HONORS101");
         printReport("Test 3 - Boundary Case (Self-Loop + Isolated Course)", tc3.runAudit());
 
-        // Test Case 4: Boundary Case (Empty Catalogue)
         CourseAuditEngine tc4 = new CourseAuditEngine();
         printReport("Test 4 - Boundary Case (Empty Catalogue: 0 Courses)", tc4.runAudit());
     }
 
-    /**
-     * Console interactive entry point.
-     * Supports `--demo` flag to run the built-in normal and boundary test suite.
-     */
     public static void main(String[] args) {
         if (args.length > 0 && "--demo".equalsIgnoreCase(args[0])) {
             runBuiltInDemo();
