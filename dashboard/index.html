@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Campus Course Dependency Audit — Line-by-Line Kosaraju SCC Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #2b384e;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-soft: rgba(56, 189, 248, 0.14);
+      --accent: #a78bfa;
+      --success: #34d399;
+      --success-soft: rgba(52, 211, 153, 0.14);
+      --warning: #fbbf24;
+      --warning-soft: rgba(251, 191, 36, 0.16);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.15);
+      --code-bg: #0d1526;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .brand .sub {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    select, button, input, textarea {
+      font-family: inherit;
+      font-size: 12px;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 10px;
+    }
+
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s, border-color 0.15s, transform 0.05s;
+    }
+    button:hover:not(:disabled) {
+      border-color: var(--primary);
+      background: #253449;
+    }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: #0369a1; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+    }
+    .badge.info { color: var(--primary); background: var(--primary-soft); border-color: rgba(56,189,248,0.35); }
+    .badge.warn { color: var(--warning); background: var(--warning-soft); border-color: rgba(251,191,36,0.35); }
+    .badge.danger { color: var(--danger); background: var(--danger-soft); border-color: rgba(248,113,113,0.35); }
+    .badge.ok { color: var(--success); background: var(--success-soft); border-color: rgba(52,211,153,0.35); }
+
+    .playback-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 20px;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .scrubber-wrap {
+      flex: 1 1 260px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 220px;
+    }
+    .scrubber-wrap input[type="range"] {
+      flex: 1;
+      padding: 0;
+      accent-color: var(--primary);
+    }
+
+    .explain-banner {
+      margin: 12px 20px 0;
+      padding: 12px 16px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .explain-title { font-weight: 700; font-size: 14px; color: #f8fafc; }
+    .explain-text { color: var(--muted); font-size: 13px; margin-top: 2px; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(380px, 1.05fr) minmax(420px, 1.15fr);
+      gap: 14px;
+      padding: 14px 20px 24px;
+      align-items: start;
+    }
+    @media (max-width: 1024px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: rgba(30, 41, 59, 0.65);
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .card-body { padding: 12px 14px; }
+
+    /* Code Trace Panel */
+    .code-scroll {
+      background: var(--code-bg);
+      max-height: 620px;
+      overflow: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.55;
+      padding: 6px 0;
+    }
+    .code-line {
+      display: flex;
+      align-items: baseline;
+      padding: 1px 12px 1px 8px;
+      border-left: 3px solid transparent;
+      white-space: pre;
+      transition: background 0.12s;
+    }
+    .code-line.active {
+      background: rgba(56, 189, 248, 0.18);
+      border-left-color: var(--primary);
+    }
+    .ln {
+      width: 36px;
+      flex: 0 0 36px;
+      text-align: right;
+      padding-right: 12px;
+      color: #64748b;
+      user-select: none;
+    }
+    .code-line.active .ln {
+      color: var(--primary);
+      font-weight: 700;
+    }
+    .code-text { flex: 1; color: #cbd5e1; }
+    .code-line.active .code-text { color: #f8fafc; font-weight: 600; }
+    .inline-pill {
+      margin-left: 10px;
+      font-size: 11px;
+      padding: 0 6px;
+      border-radius: 4px;
+      background: rgba(167, 139, 250, 0.2);
+      color: #ddd6fe;
+      border: 1px solid rgba(167, 139, 250, 0.35);
+    }
+
+    /* Right Column Stack */
+    .right-col { display: flex; flex-direction: column; gap: 14px; }
+
+    .svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      background: #0b1222;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    svg { display: block; width: 100%; height: auto; }
+
+    .vars-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+      gap: 8px;
+    }
+    .var-box {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .var-name { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .var-val { font-family: var(--mono); font-size: 13px; font-weight: 700; color: var(--primary); margin-top: 2px; }
+
+    .chips-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+    }
+    .chip.visited { border-color: rgba(56,189,248,0.5); background: var(--primary-soft); color: #bae6fd; }
+    .chip.selfloop { border-color: rgba(251,191,36,0.5); background: var(--warning-soft); color: #fde68a; }
+    .chip.stack-item { border-color: rgba(167,139,250,0.55); background: rgba(167,139,250,0.16); color: #ddd6fe; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    th, td {
+      text-align: left;
+      padding: 7px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.75);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .modal textarea { width: 100%; min-height: 110px; font-family: var(--mono); }
+    .field-label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }
+  </style>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>Campus Course Dependency Audit <span class="badge info">Kosaraju SCC Debugger</span></h1>
+      <div class="sub">Step-by-step line execution visualizer mapped to <code>src/CampusCourseDependencyAudit.java</code></div>
+    </div>
+    <div class="controls-row">
+      <label style="font-size:12px;color:var(--muted)">Preset:
+        <select id="presetSelect">
+          <option value="test1">Test 1 — Mixed (Cycle + Self-Loop, 7 courses)</option>
+          <option value="test2">Test 2 — Valid Acyclic DAG (5 courses)</option>
+          <option value="test3">Test 3 — Boundary (Self-Loop + Isolated)</option>
+          <option value="test5">Test 5 — Interactive 4-Course Cycle</option>
+        </select>
+      </label>
+      <button id="openCustomBtn">Edit Custom Graph</button>
+    </div>
+  </header>
+
+  <section class="playback-bar">
+    <div class="controls-row">
+      <button id="resetBtn">⏮ Reset</button>
+      <button id="prevBtn">◀ Prev</button>
+      <button id="playBtn" class="primary">▶ Play</button>
+      <button id="nextBtn">Next ▶</button>
+      <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-left:6px;">
+        Speed
+        <select id="speedSelect">
+          <option value="1100">0.5x</option>
+          <option value="650" selected>1x</option>
+          <option value="320">2x</option>
+          <option value="140">4x</option>
+        </select>
+      </label>
+    </div>
+    <div class="scrubber-wrap">
+      <span id="stepCounter" style="font-family:var(--mono);font-size:12px;white-space:nowrap;">Step 0 / 0</span>
+      <input id="stepSlider" type="range" min="0" max="0" value="0" />
+    </div>
+    <div class="controls-row" id="phaseJumps"></div>
+  </section>
+
+  <section class="explain-banner">
+    <div>
+      <div class="explain-title" id="explainTitle">Initializing...</div>
+      <div class="explain-text" id="explainText">Use Play or Next to trace each executed line of Java code.</div>
+    </div>
+    <div class="controls-row">
+      <span id="phaseBadge" class="badge info">PHASE</span>
+      <span id="lineBadge" class="badge">Line —</span>
+    </div>
+  </section>
+
+  <main class="layout">
+    <!-- Left: Exact Java Code Trace -->
+    <section class="card">
+      <div class="card-header">
+        <span>src/CampusCourseDependencyAudit.java (Core Engine Trace)</span>
+        <span class="badge" id="methodBadge">CourseAuditEngine</span>
+      </div>
+      <div class="code-scroll" id="codeContainer"></div>
+    </section>
+
+    <!-- Right: Graph + Variables + Mapping -->
+    <div class="right-col">
+      <section class="card">
+        <div class="card-header">
+          <span id="graphHeader">Course Prerequisite Graph</span>
+          <span id="graphModeBadge" class="badge info">G (Forward Edges)</span>
+        </div>
+        <div class="card-body">
+          <div class="svg-wrap">
+            <svg id="graphSvg" viewBox="0 0 640 270"></svg>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:11px;color:var(--muted);">
+            <span>● <strong style="color:#38bdf8">Active (u)</strong></span>
+            <span>● <strong style="color:#a78bfa">On DFS Stack</strong></span>
+            <span>● <strong style="color:#34d399">Acyclic SCC</strong></span>
+            <span>● <strong style="color:#f87171">Multi-Course Cycle</strong></span>
+            <span>● <strong style="color:#fbbf24">Self-Loop</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span>Live Memory &amp; Stack Inspector</span>
+          <span class="badge" id="verdictBadge">AUDITING...</span>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
+          <div>
+            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">Active Local Variables</div>
+            <div class="vars-grid" id="varsGrid"></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div>
+              <div style="font-size:11px;color:var(--muted);text-transform:uppercase;">DFS Working Stack (<span id="dfsStackLabel">Pass 1</span>)</div>
+              <div class="chips-row" id="dfsStackView"></div>
+            </div>
+            <div>
+              <div style="font-size:11px;color:var(--muted);text-transform:uppercase;">finishStack (Bottom → Top)</div>
+              <div class="chips-row" id="finishStackView"></div>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;">visited[] &amp; selfLoop[]</div>
+            <div class="chips-row" id="visitedView"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-header">
+          <span>Course-to-Component Mapping &amp; Condensed DAG</span>
+          <span class="badge" id="sccCountBadge">0 SCCs</span>
+        </div>
+        <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
+          <table>
+            <thead>
+              <tr><th>Course</th><th>Component</th><th>SCC Size</th><th>Status</th></tr>
+            </thead>
+            <tbody id="mappingBody"></tbody>
+          </table>
+          <div>
+            <div style="font-size:11px;color:var(--muted);text-transform:uppercase;margin-bottom:4px;">Condensed Prerequisite Graph (Topological Order)</div>
+            <div id="condensedView" style="font-family:var(--mono);font-size:12px;background:var(--code-bg);padding:8px 10px;border-radius:6px;border:1px solid var(--border);white-space:pre-wrap;"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Custom Graph Modal -->
+  <div class="modal-backdrop" id="customModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <strong>Custom Course Catalogue Input</strong>
+        <button id="closeModalBtn">✕</button>
+      </div>
+      <label class="field-label">Courses (comma or space separated):</label>
+      <input id="customCoursesInput" style="width:100%" value="CS101, CS102, CS201, CS202" />
+      <label class="field-label">Prerequisite Links (one per line: <code>PREREQ COURSE</code>):</label>
+      <textarea id="customEdgesInput">CS101 CS102
+CS102 CS201
+CS201 CS102
+CS201 CS202</textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px;">
+        <button id="cancelCustomBtn">Cancel</button>
+        <button id="applyCustomBtn" class="primary">Run Trace on Custom Graph</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const JAVA_CODE_LINES = [
+  { ln: 28, text: "            for (int cid = 0; cid < components.size(); cid++) {" },
+  { ln: 29, text: "                List<Integer> members = components.get(cid);" },
+  { ln: 30, text: "                if (members.size() > 1) {" },
+  { ln: 31, text: "                    multiCourseCycles.add(cid);" },
+  { ln: 32, text: "                } else if (members.size() == 1 && hasSelfLoop[members.get(0)]) {" },
+  { ln: 33, text: "                    selfCycleComponents.add(cid);" },
+  { ln: 34, text: "                }" },
+  { ln: 35, text: "            }" },
+  { ln: 50, text: "        public int addCourse(String rawCode) {" },
+  { ln: 59, text: "            int id = indexToCourse.size();" },
+  { ln: 60, text: "            indexToCourse.add(code);" },
+  { ln: 68, text: "        public void addPrerequisite(String prereqCode, String courseCode) {" },
+  { ln: 69, text: "            int u = addCourse(prereqCode);" },
+  { ln: 70, text: "            int v = addCourse(courseCode);" },
+  { ln: 72, text: "            if (u == v) { selfLoop.set(u, true); }" },
+  { ln: 75, text: "            if (!adj.get(u).contains(v)) { adj.get(u).add(v); revAdj.get(v).add(u); }" },
+  { ln: 81, text: "        public AuditResult runAudit() {" },
+  { ln: 83, text: "            boolean[] visited = new boolean[n];" },
+  { ln: 84, text: "            Deque<Integer> finishStack = new ArrayDeque<>(n);" },
+  { ln: 86, text: "            for (int i = 0; i < n; i++) {" },
+  { ln: 87, text: "                if (!visited[i]) {" },
+  { ln: 88, text: "                    dfsPass1Iterative(i, visited, finishStack);" },
+  { ln: 92, text: "            Arrays.fill(visited, false);" },
+  { ln: 93, text: "            int[] componentOf = new int[n]; Arrays.fill(componentOf, -1);" },
+  { ln: 97, text: "            while (!finishStack.isEmpty()) {" },
+  { ln: 98, text: "                int start = finishStack.pop();" },
+  { ln: 99, text: "                if (!visited[start]) {" },
+  { ln: 100, text: "                    int cid = components.size();" },
+  { ln: 102, text: "                    dfsPass2Iterative(start, cid, visited, componentOf, scc);" },
+  { ln: 103, text: "                    components.add(scc);" },
+  { ln: 108, text: "            List<Set<Integer>> condensedGraph = new ArrayList<>(k);" },
+  { ln: 112, text: "            for (int u = 0; u < n; u++) {" },
+  { ln: 113, text: "                int cu = componentOf[u];" },
+  { ln: 114, text: "                for (int v : adj.get(u)) {" },
+  { ln: 115, text: "                    int cv = componentOf[v];" },
+  { ln: 116, text: "                    if (cu != cv) {" },
+  { ln: 117, text: "                        condensedGraph.get(cu).add(cv);" },
+  { ln: 127, text: "            return new AuditResult(indexToCourse, componentOf, selfLoopArr, components, condensedGraph);" },
+  { ln: 130, text: "        private void dfsPass1Iterative(int start, boolean[] visited, Deque<Integer> finishStack) {" },
+  { ln: 132, text: "            visited[start] = true;" },
+  { ln: 133, text: "            stack.push(new int[]{start, 0});" },
+  { ln: 135, text: "            while (!stack.isEmpty()) {" },
+  { ln: 136, text: "                int[] top = stack.peek(); int u = top[0]; int idx = top[1];" },
+  { ln: 141, text: "                if (idx < neighbors.size()) {" },
+  { ln: 142, text: "                    top[1] = idx + 1; int v = neighbors.get(idx);" },
+  { ln: 144, text: "                    if (!visited[v]) {" },
+  { ln: 145, text: "                        visited[v] = true;" },
+  { ln: 146, text: "                        stack.push(new int[]{v, 0});" },
+  { ln: 148, text: "                } else {" },
+  { ln: 149, text: "                    stack.pop();" },
+  { ln: 150, text: "                    finishStack.push(u);" },
+  { ln: 155, text: "        private void dfsPass2Iterative(int start, int cid, boolean[] visited, int[] componentOf, List<Integer> scc) {" },
+  { ln: 158, text: "            visited[start] = true; stack.push(start);" },
+  { ln: 161, text: "            while (!stack.isEmpty()) {" },
+  { ln: 162, text: "                int u = stack.pop();" },
+  { ln: 163, text: "                componentOf[u] = cid;" },
+  { ln: 164, text: "                scc.add(u);" },
+  { ln: 165, text: "                for (int v : revAdj.get(u)) {" },
+  { ln: 166, text: "                    if (!visited[v]) {" },
+  { ln: 167, text: "                        visited[v] = true; stack.push(v);" },
+];
+
+const PRESETS = {
+  test1: {
+    courses: ["CS101", "CS201", "CS202", "CS203", "CS301", "CS401", "CS499"],
+    edges: [
+      ["CS101", "CS201"],
+      ["CS201", "CS202"],
+      ["CS202", "CS203"],
+      ["CS203", "CS201"],
+      ["CS203", "CS401"],
+      ["CS301", "CS301"],
+      ["CS301", "CS401"],
+      ["CS401", "CS499"]
+    ]
+  },
+  test2: {
+    courses: ["MATH101", "CS101", "CS102", "CS201", "CS301"],
+    edges: [
+      ["MATH101", "CS102"],
+      ["CS101", "CS102"],
+      ["CS102", "CS201"],
+      ["CS201", "CS301"]
+    ]
+  },
+  test3: {
+    courses: ["HONORS101", "ELECTIVE100"],
+    edges: [["HONORS101", "HONORS101"]]
+  },
+  test5: {
+    courses: ["CS101", "CS102", "CS201", "CS202"],
+    edges: [
+      ["CS101", "CS102"],
+      ["CS102", "CS201"],
+      ["CS201", "CS102"],
+      ["CS201", "CS202"]
+    ]
+  }
+};
+
+function buildTrace(coursesInput, edgesInput) {
+  const courses = [];
+  const courseMap = new Map();
+  const adj = [];
+  const revAdj = [];
+  const selfLoop = [];
+  const steps = [];
+
+  let visited = [];
+  let finishStack = [];
+  let pass1Stack = [];
+  let pass2Stack = [];
+  let componentOf = [];
+  let components = [];
+  let condensedGraph = [];
+  let multiCourseCycles = [];
+  let selfCycleComponents = [];
+
+  function snap(line, phase, title, explain, vars = {}, activeEdge = null) {
+    steps.push({
+      line,
+      phase,
+      title,
+      explain,
+      vars: { ...vars },
+      courses: [...courses],
+      adj: adj.map(a => [...a]),
+      revAdj: revAdj.map(a => [...a]),
+      selfLoop: [...selfLoop],
+      visited: [...visited],
+      finishStack: [...finishStack],
+      pass1Stack: pass1Stack.map(f => [...f]),
+      pass2Stack: [...pass2Stack],
+      componentOf: [...componentOf],
+      components: components.map(c => [...c]),
+      condensedGraph: condensedGraph.map(s => [...s]),
+      multiCourseCycles: [...multiCourseCycles],
+      selfCycleComponents: [...selfCycleComponents],
+      activeEdge
+    });
+  }
+
+  function addCourse(raw, emitStep = true) {
+    const code = raw.trim().toUpperCase();
+    if (!code) return -1;
+    if (courseMap.has(code)) return courseMap.get(code);
+    const id = courses.length;
+    courses.push(code);
+    courseMap.set(code, id);
+    adj.push([]);
+    revAdj.push([]);
+    selfLoop.push(false);
+    visited.push(false);
+    componentOf.push(-1);
+    if (emitStep) {
+      snap(60, "INGESTION", `Register course ${code}`, `Added vertex ${id} (${code}) to indexToCourse and initialized empty adj/revAdj lists.`, { id, code });
+    }
+    return id;
+  }
+
+  for (const c of coursesInput) addCourse(c, true);
+
+  for (const [rawU, rawV] of edgesInput) {
+    const u = addCourse(rawU, false);
+    const v = addCourse(rawV, false);
+    if (u < 0 || v < 0) continue;
+    if (u === v) {
+      selfLoop[u] = true;
+      snap(72, "INGESTION", `Flag self-loop ${courses[u]} -> ${courses[u]}`, `Detected u == v (${courses[u]}); set selfLoop[${courses[u]}] = true.`, { u: courses[u], v: courses[v] }, [u, v, false]);
+    }
+    if (!adj[u].includes(v)) {
+      adj[u].push(v);
+      revAdj[v].push(u);
+      snap(75, "INGESTION", `Add edge ${courses[u]} -> ${courses[v]}`, `Added ${courses[v]} to adj[${courses[u]}] (forward G) and ${courses[u]} to revAdj[${courses[v]}] (transpose G^T).`, { u: courses[u], v: courses[v] }, [u, v, false]);
+    }
+  }
+
+  const n = courses.length;
+  visited = Array(n).fill(false);
+  finishStack = [];
+  snap(83, "PASS_1_DFS", "Initialize Pass 1 state", `Allocated visited[${n}] = false and empty finishStack.`, { n });
+
+  for (let i = 0; i < n; i++) {
+    snap(87, "PASS_1_DFS", `Check outer loop vertex ${courses[i]}`, `Checking if visited[${courses[i]}] is false (${!visited[i]}).`, { i: `${i} (${courses[i]})` });
+    if (!visited[i]) {
+      snap(88, "PASS_1_DFS", `Start Pass 1 DFS at ${courses[i]}`, `Calling dfsPass1Iterative(${courses[i]}).`, { start: courses[i] });
+      visited[i] = true;
+      pass1Stack = [[i, 0]];
+      snap(133, "PASS_1_DFS", `Push frame [${courses[i]}, 0]`, `Marked ${courses[i]} visited and pushed initial stack frame [node=${courses[i]}, idx=0].`, { start: courses[i] });
+
+      while (pass1Stack.length > 0) {
+        const top = pass1Stack[pass1Stack.length - 1];
+        const u = top[0];
+        const idx = top[1];
+        const neighbors = adj[u];
+        snap(136, "PASS_1_DFS", `Peek Pass 1 frame [${courses[u]}, idx=${idx}]`, `Inspecting neighbor #${idx} of ${courses[u]} (total neighbors: ${neighbors.length}).`, { u: courses[u], idx });
+
+        if (idx < neighbors.length) {
+          top[1] = idx + 1;
+          const v = neighbors[idx];
+          snap(142, "PASS_1_DFS", `Inspect edge ${courses[u]} -> ${courses[v]}`, `Incremented frame idx to ${idx + 1}; checking if neighbor ${courses[v]} is unvisited.`, { u: courses[u], v: courses[v], idx: idx + 1 }, [u, v, false]);
+          if (!visited[v]) {
+            visited[v] = true;
+            pass1Stack.push([v, 0]);
+            snap(146, "PASS_1_DFS", `Visit & push ${courses[v]}`, `${courses[v]} was unvisited. Marked visited[${courses[v]}] = true and pushed [${courses[v]}, 0].`, { u: courses[u], v: courses[v] }, [u, v, false]);
+          }
+        } else {
+          pass1Stack.pop();
+          finishStack.push(u);
+          snap(150, "PASS_1_DFS", `Finish ${courses[u]} -> push to finishStack`, `All neighbors of ${courses[u]} explored. Popped DFS frame and pushed ${courses[u]} onto finishStack.`, { u: courses[u] });
+        }
+      }
+    }
+  }
+
+  visited = Array(n).fill(false);
+  componentOf = Array(n).fill(-1);
+  snap(92, "PASS_2_DFS", "Reset visited[] for Pass 2 on G^T", `Cleared visited[] to false and initialized componentOf[] = -1. Switching view to transposed graph G^T.`, { finishSize: finishStack.length });
+
+  while (finishStack.length > 0) {
+    const start = finishStack.pop();
+    snap(98, "PASS_2_DFS", `Pop ${courses[start]} from finishStack`, `Popped ${courses[start]} in decreasing Pass 1 finish-time order.`, { start: courses[start] });
+    if (!visited[start]) {
+      const cid = components.length;
+      const scc = [];
+      components.push(scc);
+      snap(100, "PASS_2_DFS", `Begin SCC-${cid + 1} from ${courses[start]}`, `${courses[start]} is unvisited in G^T. Starting dfsPass2Iterative for SCC-${cid + 1}.`, { start: courses[start], cid: `SCC-${cid + 1}` });
+
+      visited[start] = true;
+      pass2Stack = [start];
+      snap(158, "PASS_2_DFS", `Mark & push ${courses[start]}`, `Marked visited[${courses[start]}] = true and pushed onto Pass 2 stack.`, { start: courses[start], cid: `SCC-${cid + 1}` });
+
+      while (pass2Stack.length > 0) {
+        const u = pass2Stack.pop();
+        componentOf[u] = cid;
+        scc.push(u);
+        snap(163, "PASS_2_DFS", `Assign ${courses[u]} -> SCC-${cid + 1}`, `Popped ${courses[u]} from Pass 2 stack; set componentOf[${courses[u]}] = ${cid} (SCC-${cid + 1}).`, { u: courses[u], cid: `SCC-${cid + 1}` });
+
+        for (const v of revAdj[u]) {
+          snap(165, "PASS_2_DFS", `Check reverse edge ${courses[u]} -> ${courses[v]} in G^T`, `Checking if reverse-neighbor ${courses[v]} is unvisited.`, { u: courses[u], v: courses[v], cid: `SCC-${cid + 1}` }, [u, v, true]);
+          if (!visited[v]) {
+            visited[v] = true;
+            pass2Stack.push(v);
+            snap(167, "PASS_2_DFS", `Push ${courses[v]} into SCC-${cid + 1} queue`, `${courses[v]} is reachable in G^T; marked visited and pushed to Pass 2 stack.`, { u: courses[u], v: courses[v], cid: `SCC-${cid + 1}` }, [u, v, true]);
+          }
+        }
+      }
+      snap(103, "PASS_2_DFS", `Completed SCC-${cid + 1}: [${scc.map(x => courses[x]).join(", ")}]`, `Finished Pass 2 DFS for SCC-${cid + 1}.`, { cid: `SCC-${cid + 1}` });
+    }
+  }
+
+  condensedGraph = Array.from({ length: components.length }, () => []);
+  snap(108, "CONDENSED_DAG", `Initialize Condensed DAG (${components.length} nodes)`, `Created ${components.length} empty SCC super-nodes for the condensed DAG.`, { k: components.length });
+
+  for (let u = 0; u < n; u++) {
+    const cu = componentOf[u];
+    for (const v of adj[u]) {
+      const cv = componentOf[v];
+      if (cu !== cv) {
+        if (!condensedGraph[cu].includes(cv)) {
+          condensedGraph[cu].push(cv);
+          snap(117, "CONDENSED_DAG", `Add DAG edge SCC-${cu + 1} -> SCC-${cv + 1}`, `Edge ${courses[u]} -> ${courses[v]} crosses distinct components (cu != cv); added SCC-${cu + 1} -> SCC-${cv + 1}.`, { u: courses[u], v: courses[v], cu: `SCC-${cu + 1}`, cv: `SCC-${cv + 1}` }, [u, v, false]);
+        }
+      }
+    }
+  }
+
+  for (let cid = 0; cid < components.length; cid++) {
+    const members = components[cid];
+    if (members.length > 1) {
+      multiCourseCycles.push(cid);
+      snap(31, "CLASSIFY", `Flag SCC-${cid + 1} as Multi-Course Cycle`, `SCC-${cid + 1} has size ${members.length} > 1: [${members.map(x => courses[x]).join(", ")}].`, { cid: `SCC-${cid + 1}`, size: members.length });
+    } else if (members.length === 1 && selfLoop[members[0]]) {
+      selfCycleComponents.push(cid);
+      snap(33, "CLASSIFY", `Flag SCC-${cid + 1} as Self-Prerequisite`, `SCC-${cid + 1} has size 1 (${courses[members[0]]}) and hasSelfLoop = true.`, { cid: `SCC-${cid + 1}`, course: courses[members[0]] });
+    }
+  }
+
+  const verdict = (multiCourseCycles.length + selfCycleComponents.length) > 0 ? "BLOCKED" : "APPROVED";
+  snap(127, "CLASSIFY", `Audit Complete — Verdict: ${verdict}`, `Returned AuditResult with ${components.length} SCCs, ${multiCourseCycles.length} multi-course cycles, and ${selfCycleComponents.length} self-loops.`, { verdict });
+
+  return steps;
+}
+
+const SCC_COLORS = ["#34d399", "#38bdf8", "#a78bfa", "#f472b6", "#fb923c", "#2dd4bf", "#818cf8"];
+
+let currentSteps = [];
+let currentIdx = 0;
+let playTimer = null;
+
+function renderCodePanel() {
+  const container = document.getElementById("codeContainer");
+  container.innerHTML = JAVA_CODE_LINES.map(item =>
+    `<div class="code-line" data-ln="${item.ln}"><span class="ln">${item.ln}</span><span class="code-text">${escapeHtml(item.text)}</span><span class="inline-pill" style="display:none"></span></div>`
+  ).join("");
+}
+
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function renderPhaseJumps() {
+  const wrap = document.getElementById("phaseJumps");
+  const phases = [
+    { id: "INGESTION", label: "1. Ingest" },
+    { id: "PASS_1_DFS", label: "2. Pass 1" },
+    { id: "PASS_2_DFS", label: "3. Pass 2" },
+    { id: "CONDENSED_DAG", label: "4. DAG" },
+    { id: "CLASSIFY", label: "5. Verdict" }
+  ];
+  wrap.innerHTML = "";
+  for (const p of phases) {
+    const idx = currentSteps.findIndex(s => s.phase === p.id);
+    if (idx >= 0) {
+      const btn = document.createElement("button");
+      btn.textContent = p.label;
+      btn.onclick = () => { stopPlay(); goToStep(idx); };
+      wrap.appendChild(btn);
+    }
+  }
+}
+
+function nodeColor(idx, step) {
+  const cid = step.componentOf[idx];
+  if (cid >= 0) {
+    const members = step.components[cid] || [];
+    if (members.length > 1) return { fill: "rgba(248,113,113,0.22)", stroke: "#f87171", text: "#fecaca" };
+    if (step.selfLoop[idx]) return { fill: "rgba(251,191,36,0.22)", stroke: "#fbbf24", text: "#fde68a" };
+    const col = SCC_COLORS[cid % SCC_COLORS.length];
+    return { fill: "rgba(52,211,153,0.16)", stroke: col, text: "#e2e8f0" };
+  }
+  const onP1 = step.pass1Stack.some(f => f[0] === idx);
+  const onP2 = step.pass2Stack.includes(idx);
+  if (step.vars.u === step.courses[idx] || step.vars.start === step.courses[idx]) {
+    return { fill: "rgba(56,189,248,0.28)", stroke: "#38bdf8", text: "#ffffff" };
+  }
+  if (onP1 || onP2) {
+    return { fill: "rgba(167,139,250,0.24)", stroke: "#a78bfa", text: "#ede9fe" };
+  }
+  if (step.visited[idx]) {
+    return { fill: "rgba(56,189,248,0.12)", stroke: "#0284c7", text: "#bae6fd" };
+  }
+  return { fill: "#1e293b", stroke: "#475569", text: "#cbd5e1" };
+}
+
+function renderGraph(step) {
+  const svg = document.getElementById("graphSvg");
+  const n = step.courses.length;
+  const isPass2 = step.phase === "PASS_2_DFS";
+  document.getElementById("graphModeBadge").textContent = isPass2 ? "G^T (Transposed Edges)" : "G (Forward Edges)";
+  document.getElementById("graphModeBadge").className = isPass2 ? "badge warn" : "badge info";
+
+  if (n === 0) {
+    svg.innerHTML = `<text x="320" y="135" text-anchor="middle" fill="#94a3b8" font-size="14">Empty Catalogue (V = 0)</text>`;
+    return;
+  }
+
+  // Compute clean circular / layered coordinates
+  const W = 640, H = 270;
+  const cx = W / 2, cy = H / 2;
+  const rx = Math.min(240, 95 + n * 22);
+  const ry = Math.min(95, 50 + n * 8);
+  const pos = step.courses.map((_, i) => {
+    const angle = (2 * Math.PI * i) / n - Math.PI / 2;
+    return { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) };
+  });
+
+  const defs = `
+    <defs>
+      <marker id="arrowNorm" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+        <path d="M0,0 L7,3 L0,6 Z" fill="#64748b" />
+      </marker>
+      <marker id="arrowActive" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+        <path d="M0,0 L7,3 L0,6 Z" fill="#38bdf8" />
+      </marker>
+      <marker id="arrowRev" markerWidth="9" markerHeight="9" refX="7" refY="3" orient="auto">
+        <path d="M0,0 L7,3 L0,6 Z" fill="#fbbf24" />
+      </marker>
+    </defs>`;
+
+  let edgesMarkup = "";
+  const edgeSource = isPass2 ? step.revAdj : step.adj;
+  for (let u = 0; u < n; u++) {
+    for (const v of edgeSource[u]) {
+      const isAct = step.activeEdge && step.activeEdge[0] === u && step.activeEdge[1] === v;
+      const stroke = isAct ? (isPass2 ? "#fbbf24" : "#38bdf8") : "#475569";
+      const marker = isAct ? (isPass2 ? "url(#arrowRev)" : "url(#arrowActive)") : "url(#arrowNorm)";
+      const width = isAct ? 2.6 : 1.5;
+
+      if (u === v) {
+        const p = pos[u];
+        edgesMarkup += `<path d="M ${p.x - 12} ${p.y - 22} C ${p.x - 28} ${p.y - 54}, ${p.x + 28} ${p.y - 54}, ${p.x + 12} ${p.y - 22}" fill="none" stroke="${isAct ? stroke : "#fbbf24"}" stroke-width="${width}" marker-end="${marker}" />`;
+      } else {
+        const p1 = pos[u], p2 = pos[v];
+        const dx = p2.x - p1.x, dy = p2.y - p1.y;
+        const dist = Math.hypot(dx, dy) || 1;
+        const r = 25;
+        const x1 = p1.x + (dx / dist) * r;
+        const y1 = p1.y + (dy / dist) * r;
+        const x2 = p2.x - (dx / dist) * (r + 4);
+        const y2 = p2.y - (dy / dist) * (r + 4);
+        // Curve slightly if reverse edge also exists so bidirectional pairs don't overlap
+        const hasOpp = edgeSource[v] && edgeSource[v].includes(u);
+        if (hasOpp) {
+          const mx = (x1 + x2) / 2 - (dy / dist) * 16;
+          const my = (y1 + y2) / 2 + (dx / dist) * 16;
+          edgesMarkup += `<path d="M ${x1} ${y1} Q ${mx} ${my} ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${width}" marker-end="${marker}" />`;
+        } else {
+          edgesMarkup += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${width}" marker-end="${marker}" />`;
+        }
+      }
+    }
+  }
+
+  let nodesMarkup = "";
+  for (let i = 0; i < n; i++) {
+    const p = pos[i];
+    const col = nodeColor(i, step);
+    const cid = step.componentOf[i];
+    const label = cid >= 0 ? `SCC-${cid + 1}` : `#${i}`;
+    nodesMarkup += `
+      <g>
+        <circle cx="${p.x}" cy="${p.y}" r="24" fill="${col.fill}" stroke="${col.stroke}" stroke-width="2.2" />
+        <text x="${p.x}" y="${p.y + 3}" text-anchor="middle" fill="${col.text}" font-size="11" font-weight="700">${step.courses[i]}</text>
+        <text x="${p.x}" y="${p.y + 37}" text-anchor="middle" fill="#94a3b8" font-size="10">${label}</text>
+      </g>`;
+  }
+
+  svg.innerHTML = defs + edgesMarkup + nodesMarkup;
+}
+
+function goToStep(idx) {
+  currentIdx = Math.max(0, Math.min(idx, currentSteps.length - 1));
+  const step = currentSteps[currentIdx];
+  if (!step) return;
+
+  document.getElementById("stepSlider").value = currentIdx;
+  document.getElementById("stepCounter").textContent = `Step ${currentIdx + 1} / ${currentSteps.length}`;
+  document.getElementById("prevBtn").disabled = currentIdx === 0;
+  document.getElementById("nextBtn").disabled = currentIdx === currentSteps.length - 1;
+
+  document.getElementById("explainTitle").textContent = step.title;
+  document.getElementById("explainText").textContent = step.explain;
+  document.getElementById("phaseBadge").textContent = step.phase;
+  document.getElementById("lineBadge").textContent = `Line ${step.line}`;
+
+  // Highlight active code line
+  const lines = document.querySelectorAll(".code-line");
+  lines.forEach(el => {
+    const ln = Number(el.dataset.ln);
+    const pill = el.querySelector(".inline-pill");
+    if (ln === step.line) {
+      el.classList.add("active");
+      const varStr = Object.entries(step.vars).map(([k, v]) => `${k}=${v}`).join(", ");
+      if (varStr) {
+        pill.textContent = varStr;
+        pill.style.display = "inline-block";
+      } else {
+        pill.style.display = "none";
+      }
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    } else {
+      el.classList.remove("active");
+      pill.style.display = "none";
+    }
+  });
+
+  // Render local vars
+  const varsGrid = document.getElementById("varsGrid");
+  const varEntries = Object.entries(step.vars);
+  varsGrid.innerHTML = varEntries.length
+    ? varEntries.map(([k, v]) => `<div class="var-box"><div class="var-name">${escapeHtml(k)}</div><div class="var-val">${escapeHtml(String(v))}</div></div>`).join("")
+    : `<div class="var-box"><div class="var-name">status</div><div class="var-val">idle</div></div>`;
+
+  // Render DFS working stack
+  const dfsLabel = document.getElementById("dfsStackLabel");
+  const dfsView = document.getElementById("dfsStackView");
+  if (step.phase === "PASS_2_DFS") {
+    dfsLabel.textContent = "Pass 2";
+    dfsView.innerHTML = step.pass2Stack.length
+      ? step.pass2Stack.map(u => `<span class="chip stack-item">${step.courses[u]}</span>`).join("")
+      : `<span class="chip" style="color:var(--muted)">(empty)</span>`;
+  } else {
+    dfsLabel.textContent = "Pass 1";
+    dfsView.innerHTML = step.pass1Stack.length
+      ? step.pass1Stack.map(([u, i]) => `<span class="chip stack-item">[${step.courses[u]}, idx=${i}]</span>`).join("")
+      : `<span class="chip" style="color:var(--muted)">(empty)</span>`;
+  }
+
+  // Render finishStack
+  const fView = document.getElementById("finishStackView");
+  fView.innerHTML = step.finishStack.length
+    ? step.finishStack.map(u => `<span class="chip visited">${step.courses[u]}</span>`).join("")
+    : `<span class="chip" style="color:var(--muted)">(empty)</span>`;
+
+  // Render visited[] & selfLoop[]
+  document.getElementById("visitedView").innerHTML = step.courses.map((c, i) => {
+    const vCls = step.visited[i] ? "visited" : "";
+    const sTxt = step.selfLoop[i] ? " ↺" : "";
+    const sCls = step.selfLoop[i] ? "selfloop" : vCls;
+    return `<span class="chip ${sCls}">${c}: ${step.visited[i] ? "T" : "F"}${sTxt}</span>`;
+  }).join("");
+
+  // Mapping table
+  document.getElementById("sccCountBadge").textContent = `${step.components.length} SCCs`;
+  document.getElementById("mappingBody").innerHTML = step.courses.map((c, i) => {
+    const cid = step.componentOf[i];
+    if (cid < 0) {
+      return `<tr><td><strong>${c}</strong></td><td style="color:var(--muted)">—</td><td>—</td><td><span class="badge">Pending</span></td></tr>`;
+    }
+    const sz = step.components[cid].length;
+    let badge = `<span class="badge ok">OK (Acyclic)</span>`;
+    if (sz > 1) badge = `<span class="badge danger">CYCLE (Mutually Dep.)</span>`;
+    else if (step.selfLoop[i]) badge = `<span class="badge warn">CYCLE (Self-Loop)</span>`;
+    return `<tr><td><strong>${c}</strong></td><td>SCC-${cid + 1}</td><td>${sz}</td><td>${badge}</td></tr>`;
+  }).join("");
+
+  // Condensed DAG text
+  const condEl = document.getElementById("condensedView");
+  if (step.components.length === 0) {
+    condEl.textContent = "(Condensed DAG will appear after Pass 2 extracts SCCs)";
+  } else {
+    condEl.textContent = step.components.map((members, cid) => {
+      const names = `[${members.map(m => step.courses[m]).join(", ")}]`;
+      const tag = members.length > 1 ? " [CYCLIC]" : (step.selfLoop[members[0]] ? " [SELF-LOOP]" : "");
+      const targets = (step.condensedGraph[cid] || []).map(t => `SCC-${t + 1}`);
+      return `SCC-${cid + 1} ${names}${tag}  -->  ${targets.length ? targets.join(", ") : "(terminal)"}`;
+    }).join("\n");
+  }
+
+  // Verdict badge
+  const vBadge = document.getElementById("verdictBadge");
+  if (currentIdx === currentSteps.length - 1) {
+    const cycCount = step.multiCourseCycles.length + step.selfCycleComponents.length;
+    if (cycCount > 0) {
+      vBadge.textContent = `BLOCKED (${cycCount} cyclic)`;
+      vBadge.className = "badge danger";
+    } else {
+      vBadge.textContent = "APPROVED (DAG)";
+      vBadge.className = "badge ok";
+    }
+  } else {
+    vBadge.textContent = step.phase;
+    vBadge.className = "badge info";
+  }
+
+  renderGraph(step);
+}
+
+function loadScenario(courses, edges) {
+  stopPlay();
+  currentSteps = buildTrace(courses, edges);
+  const slider = document.getElementById("stepSlider");
+  slider.max = Math.max(0, currentSteps.length - 1);
+  renderPhaseJumps();
+  goToStep(0);
+}
+
+function stopPlay() {
+  if (playTimer) {
+    clearInterval(playTimer);
+    playTimer = null;
+  }
+  document.getElementById("playBtn").textContent = "▶ Play";
+}
+
+function togglePlay() {
+  if (playTimer) {
+    stopPlay();
+    return;
+  }
+  if (currentIdx >= currentSteps.length - 1) currentIdx = 0;
+  document.getElementById("playBtn").textContent = "⏸ Pause";
+  const delay = Number(document.getElementById("speedSelect").value);
+  playTimer = setInterval(() => {
+    if (currentIdx >= currentSteps.length - 1) {
+      stopPlay();
+    } else {
+      goToStep(currentIdx + 1);
+    }
+  }, delay);
+}
+
+document.getElementById("presetSelect").addEventListener("change", e => {
+  const p = PRESETS[e.target.value];
+  if (p) loadScenario(p.courses, p.edges);
+});
+document.getElementById("resetBtn").addEventListener("click", () => { stopPlay(); goToStep(0); });
+document.getElementById("prevBtn").addEventListener("click", () => { stopPlay(); goToStep(currentIdx - 1); });
+document.getElementById("nextBtn").addEventListener("click", () => { stopPlay(); goToStep(currentIdx + 1); });
+document.getElementById("playBtn").addEventListener("click", togglePlay);
+document.getElementById("speedSelect").addEventListener("change", () => {
+  if (playTimer) { stopPlay(); togglePlay(); }
+});
+document.getElementById("stepSlider").addEventListener("input", e => {
+  stopPlay();
+  goToStep(Number(e.target.value));
+});
+
+// Custom modal handlers
+const modal = document.getElementById("customModal");
+document.getElementById("openCustomBtn").addEventListener("click", () => modal.classList.add("open"));
+document.getElementById("closeModalBtn").addEventListener("click", () => modal.classList.remove("open"));
+document.getElementById("cancelCustomBtn").addEventListener("click", () => modal.classList.remove("open"));
+document.getElementById("applyCustomBtn").addEventListener("click", () => {
+  const cRaw = document.getElementById("customCoursesInput").value;
+  const eRaw = document.getElementById("customEdgesInput").value;
+  const courses = cRaw.split(/[\s,]+/).filter(Boolean);
+  const edges = eRaw.split(/\n+/).map(line => line.trim().split(/[\s,->]+/).filter(Boolean)).filter(p => p.length >= 2);
+  modal.classList.remove("open");
+  loadScenario(courses, edges);
+});
+
+renderCodePanel();
+loadScenario(PRESETS.test1.courses, PRESETS.test1.edges);
+</script>
+</body>
+</html>
